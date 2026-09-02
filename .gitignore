@@ -36,6 +36,8 @@ logs/
 CLAUDE.md
 CONTEXT.md
 docs/
+# local-only wrap-up deck: build script, generated figures and the .pptx
+presentation/
 
 scripts/curate_nasa_peak.py
 scripts/curate_nasa_random.py

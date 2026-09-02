@@ -45,6 +45,7 @@ dev = [
   "keyrings-google-artifactregistry-auth>=1.1.2",
   "yamllint>=1.37.1",
   "pytest-asyncio>=0.25.0",
+  "python-pptx>=1.0.2",
 ]
 
 cpu = [
