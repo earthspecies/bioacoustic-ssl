@@ -1,10 +1,36 @@
+"""The fused backbone+head classifiers, kept as frozen reference implementations.
+
+These four classes were ``src/bioacoustic_ssl/models/architectures/vit/classifier.py``
+and ``.../bat/proto.py`` until the composed arms in
+:mod:`bioacoustic_ssl.models.classifiers` replaced them. Every published number
+in this repo was measured with the code below, so it is preserved here — out of
+the shipped package, but available to
+``tests/unittests/test_classifier_composition.py``, which asserts that the
+composed arms reproduce it bit-exactly on the same weights.
+
+**Frozen.** Do not fix, extend, or tidy anything in this file. Its only job is
+to be what the published runs ran. A change here silently weakens the one test
+that stands behind the migration.
+
+Copied verbatim except for the import lines, which now reach into the package
+rather than sitting inside it.
+"""
+
 from __future__ import annotations
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
-from .encoder import ViTEncoder
+from bioacoustic_ssl.models import PrototypicalFloat, ViTEncoder
+from bioacoustic_ssl.models.architectures.bat.modeling_bat import BatModel
+from bioacoustic_ssl.models.backbones.bat import BAT_REPO_ID, BAT_REVISION
+
+__all__ = [
+    "BatProtoFloat",
+    "ViTClassifier",
+    "ViTProtoFloat",
+    "ViTProtoLayerwise",
+]
 
 
 def _pool(tokens: torch.Tensor, pool: str | None) -> torch.Tensor:
@@ -142,6 +168,7 @@ class ViTProtoFloat(ViTEncoder):
         num_prototypes: int = 20,
         mixer: str = "dense",
         proto_chunk: int | None = None,
+        non_negative_class_weight: bool = False,
         **encoder_kwargs,
     ) -> None:
         super().__init__(**encoder_kwargs)
@@ -151,7 +178,8 @@ class ViTProtoFloat(ViTEncoder):
         self.head_drop = nn.Dropout(head_drop)
         self.head = PrototypicalFloat(
             self.embed_dim, num_prototypes, num_classes, mixer=mixer,
-            proto_chunk=proto_chunk)
+            proto_chunk=proto_chunk,
+            non_negative_class_weight=non_negative_class_weight)
 
     def freeze_backbone(self, freeze: bool = True) -> None:
         """Freeze (or unfreeze) all parameters except the classification head.
@@ -224,6 +252,10 @@ class ViTProtoLayerwise(ViTProtoFloat):
             computation. ``None`` (default) computes it in one shot; set it when
             ``num_prototypes * num_classes`` makes the intermediate too large.
             Exact either way — see :class:`PrototypicalFloat`.
+        non_negative_class_weight: With ``mixer="block_diagonal"``, ReLU the
+            per-class prototype weights at forward time so a prototype can
+            only add positive evidence toward its own class. See
+            :class:`PrototypicalFloat`. Default ``False``.
         layer_norm: If ``True`` (default), apply an independent LayerNorm to each
             block's output before the weighted sum, so layers with different
             activation scales are comparable. Set ``False`` to weight the raw
@@ -250,6 +282,7 @@ class ViTProtoLayerwise(ViTProtoFloat):
         fusion_layers: int | None = None,
         mixer: str = "dense",
         proto_chunk: int | None = None,
+        non_negative_class_weight: bool = False,
         **encoder_kwargs,
     ) -> None:
         super().__init__(
@@ -258,6 +291,7 @@ class ViTProtoLayerwise(ViTProtoFloat):
             num_prototypes=num_prototypes,
             mixer=mixer,
             proto_chunk=proto_chunk,
+            non_negative_class_weight=non_negative_class_weight,
             **encoder_kwargs,
         )
 
@@ -343,105 +377,99 @@ class ViTProtoLayerwise(ViTProtoFloat):
         return self.head(feat)                        # (B, num_classes)
 
 
-class PrototypicalFloat(nn.Module):  # protofloat
-    """Cosine-prototype head: per-class prototypes, top-k spatial pooling, mixer.
+class BatProtoFloat(nn.Module):
+    """BAT backbone with the same :class:`PrototypicalFloat` head every proto arm uses.
 
-    ``mixer`` selects how pooled prototype activations become class logits:
+    BAT does not load into :class:`ViTEncoder` (gated attention, post-norm
+    blocks, a pre-block LayerNorm and no final norm), so this is a thin wrapper
+    around the vendored :class:`BatModel` rather than another ``ViTEncoder``
+    subclass. Two things make the wrapper thin:
 
-    ``"dense"`` (default)
-        One ``nn.Linear(num_prototypes * num_classes, num_classes)`` — every
-        class's logit is a learned combination of *every* prototype. This is
-        what all published probes in this repo used and it is kept as the
-        default so their results stay reproducible.
+    * BAT emits ``patch_tokens`` already shaped ``(B, D, time_patches,
+      freq_patches)`` — the grid layout :meth:`ViTProtoFloat.forward` builds by
+      hand — so no permute/reshape is needed.
+    * Its post-norm blocks end in a LayerNorm, so ``patch_tokens`` and
+      ``pooler_output`` are already normalised; there is no final ``norm`` to
+      apply, unlike the ``ViTEncoder`` arms.
 
-    ``"block_diagonal"``
-        Each class's logit reads only its own ``num_prototypes`` prototypes
-        (the standard PPNet formulation), so the mixer is
-        ``num_prototypes * num_classes + num_classes`` parameters instead of
-        ``num_prototypes * num_classes**2``. Required above a few hundred
-        classes: at Xeno-Canto's 11 737 species with 20 prototypes the dense
-        mixer is 2.755 **billion** parameters, against 0.25 M here. Prototypes
-        are laid out class-major, i.e. prototype ``c * num_prototypes + p``
-        belongs to class ``c``.
+    The backbone submodule **must** be called ``encoder``: ``param_groups_lrd``
+    branches on ``hasattr(model, "encoder")`` to find the block count, and
+    ``get_layer_id_for_vit`` strips that prefix, which is what makes each
+    block's ``attn.gate.*`` inherit its block's layer id.
 
-    ``proto_chunk`` bounds peak activation memory. The cosine similarities are a
-    ``(B, num_prototypes * num_classes, H, W)`` tensor — 0.3 GB in bf16 at
-    PER's 132 classes and batch 256, but **30.8 GB** at Xeno-Canto's 11 737,
-    which no GPU has room for. Since top-k pooling is independent per prototype,
-    computing the similarities in chunks along the prototype axis is exact, not
-    an approximation: ``proto_chunk=4096`` caps that tensor at 0.54 GB. Leave it
-    ``None`` (default) to compute in one shot, which is what every published
-    probe did.
+    Weights arrive at construction from the Hub with ``strict=True``, so this arm
+    needs no ``trainer.resume_from_checkpoint``.
+
+    Args:
+        num_classes: Number of output classes (logits dimension).
+        repo_id: Hub repo holding ``config.json`` + ``model.safetensors``.
+        revision: Pinned Hub revision. Do not float this.
+        num_prototypes: Prototypes per class for the head.
+        head_drop: Dropout applied to the focal-similarity grid before the head.
+        grad_checkpoint: Checkpoint the encoder's block loop. Only useful when
+            the backbone is trainable; a frozen backbone builds no graph.
     """
 
     def __init__(
         self,
-        dim: int,
-        num_prototypes: int,
         num_classes: int,
-        topk_k: int = 1,
-        mixer: str = "dense",
-        proto_chunk: int | None = None,
+        repo_id: str = BAT_REPO_ID,
+        revision: str = BAT_REVISION,
+        num_prototypes: int = 20,
+        head_drop: float = 0.0,
+        grad_checkpoint: bool = False,
     ) -> None:
         super().__init__()
-        if mixer not in ("dense", "block_diagonal"):
-            raise ValueError(f"mixer must be 'dense' or 'block_diagonal', got {mixer!r}")
-        self.num_classes = num_classes
-        self.num_prototypes_per_class = num_prototypes
-        self.num_prototypes_total = num_prototypes * num_classes
-        self.topk_k = topk_k
-        self.mixer = mixer
-        self.proto_chunk = proto_chunk
 
-        # 1x1 convolutional kernels
-        self.prototype_vectors = nn.Parameter(torch.randn(
-            self.num_prototypes_total, dim, 1, 1) * 0.02)
+        self.encoder = BatModel.from_pretrained(
+            repo_id,
+            revision=revision,
+            grad_checkpoint=grad_checkpoint,
+        )
+        self.embed_dim: int = self.encoder.config.hidden_size
 
-        if mixer == "dense":
-            self.linear = nn.Linear(self.num_prototypes_total, num_classes)
-        else:
-            # Same fan-in as one row of the dense mixer would see for its own
-            # class, so the initial logit scale matches nn.Linear's default.
-            bound = num_prototypes ** -0.5
-            self.class_weight = nn.Parameter(
-                torch.empty(num_classes, num_prototypes).uniform_(-bound, bound))
-            self.class_bias = nn.Parameter(
-                torch.empty(num_classes).uniform_(-bound, bound))
+        # BAT ships pos_embed as a *parameter* pinned to a fixed sincos grid
+        # (`pos_trainable: false`), where the ViTEncoder arms use a buffer. Record
+        # it so unfreezing the backbone does not quietly start training it.
+        self._always_frozen: tuple[str, ...] = () if self.encoder.config.pos_trainable else ("encoder.pos_embed",)
+
+        self.head_drop = nn.Dropout(head_drop)
+        self.head = PrototypicalFloat(self.embed_dim, num_prototypes, num_classes)
+
+    def freeze_backbone(self, freeze: bool = True) -> None:
+        """Freeze (or unfreeze) everything except the prototype head.
+
+        Mirrors :meth:`ViTProtoFloat.freeze_backbone`, including the rule that
+        the split is by the ``head`` name prefix, so ``param_groups_lrd`` sees
+        only head params when probing. ``pos_embed`` stays frozen either way when
+        the checkpoint says it is not trainable.
+
+        Args:
+            freeze: ``True`` (default) to freeze the backbone; ``False`` for
+                    full finetuning.
+        """
+        for name, param in self.named_parameters():
+            if name in self._always_frozen:
+                param.requires_grad_(False)
+            elif not name.startswith("head"):
+                param.requires_grad_(not freeze)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if x.dim() == 2: #for cls-input
-            x = x[:, :, None, None]
+        """Forward pass: log-mel features → class logits.
 
-        # standard cosine similarity (activation) - NO BINARIZATION
-        x_norm = F.normalize(x, dim=1)
-        B = x_norm.shape[0]
-        k = self.topk_k if self.training else 1
+        Args:
+            x: BAT input features, shape ``(B, 1, frames, n_mels)``. The
+                encoder's ``_canonicalize_input`` transposes the house
+                ``(B, 1, n_mels, frames)`` layout automatically.
 
-        chunk = self.proto_chunk
-        if chunk is None or chunk >= self.num_prototypes_total:
-            p_norm = F.normalize(self.prototype_vectors, dim=1)  # directly normalize, no _binarise()
-            act = F.conv2d(x_norm, p_norm)              # (B, P, H, W)
+        Returns:
+            Class logits, shape ``(B, num_classes)``.
+        """
+        out = self.encoder(input_features=x)
 
-            # pooling & classification as before
-            P = act.shape[1]
-            act = act.view(B, P, -1)
-
-            # top-k pooling: taking the mean of the k strongest hits
-            pooled = act.topk(k, dim=-1).values.mean(-1)
-        else:
-            # Same computation, one slice of the prototype axis at a time, so the
-            # (B, P, H, W) similarity tensor is never materialised in full. Exact:
-            # both the cosine similarity and the top-k-over-space pooling are
-            # independent per prototype.
-            pooled = torch.cat([
-                F.conv2d(x_norm, F.normalize(self.prototype_vectors[start:start + chunk], dim=1))
-                 .view(B, -1, x_norm.shape[-2] * x_norm.shape[-1])
-                 .topk(k, dim=-1).values.mean(-1)
-                for start in range(0, self.num_prototypes_total, chunk)
-            ], dim=1)
-
-        if self.mixer == "dense":
-            return self.linear(pooled)
-        # (B, C, P) * (C, P) summed over P — each class sees only its own block.
-        pooled = pooled.view(B, self.num_classes, self.num_prototypes_per_class)
-        return (pooled * self.class_weight).sum(-1) + self.class_bias
+        # Focal similarity, as in ViTProtoFloat: subtract the CLS embedding from
+        # every patch token. BAT itself does not do this; using it here is what
+        # keeps the head identical across arms, which is the point of the
+        # comparison.
+        z_f = out.patch_tokens - out.pooler_output[:, :, None, None]
+        return self.head(self.head_drop(z_f))

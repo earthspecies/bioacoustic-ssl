@@ -1,7 +1,7 @@
 # @package _global_
 
 # Linear probing (final layer, no layerwise fusion): frozen encoder + a single
-# nn.Linear on the CLS token (see ViTClassifier / linear/vit). Same protocol as
+# nn.Linear on the CLS token (see LinearClassifier / linear/vit). Same protocol as
 # sweeps/proto/birdset/vit, only the head differs — use it as the cheap/standard probe
 # next to the prototypical head.
 #

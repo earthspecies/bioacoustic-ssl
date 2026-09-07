@@ -3,7 +3,7 @@
 # Layerwise prototypical probing of the published Bird-MAE-Base encoder: same
 # protocol and preprocessing as sweeps/proto/birdset/birdmae, but the head learns a
 # softmax-weighted sum over ALL transformer block outputs instead of probing only
-# the final layer (see ViTProtoLayerwise). For an MAE the last layers specialise
+# the final layer (see LayerwiseProtoClassifier). For an MAE the last layers specialise
 # for reconstruction, so this also reads out *where* the transferable features
 # sit — directly comparable to the same readout on our own encoder.
 

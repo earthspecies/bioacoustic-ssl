@@ -9,7 +9,7 @@ against the 1.33 GB training checkpoints is the parity step of
 
 Three properties, in the order they matter:
 
-1. The published modules reproduce ``ViTEncoder`` / ``ViTProtoLayerwise``
+1. The published modules reproduce ``ViTEncoder`` / ``LayerwiseProtoClassifier``
    bit-exactly, loading the in-repo state dict with ``strict=True``. Strictness
    is the point: it is what makes the conversion a key rename rather than a
    re-implementation that happens to agree.
@@ -45,7 +45,11 @@ from hf_model import (  # noqa: E402
     XenoMAEModel,
 )
 from hf_model.conversion import classifier_state_dict, encoder_state_dict  # noqa: E402
-from bioacoustic_ssl.models import ViTEncoder, ViTProtoLayerwise  # noqa: E402
+from bioacoustic_ssl.models import (  # noqa: E402
+    LayerwiseProtoClassifier,
+    ViTBackbone,
+    ViTEncoder,
+)
 
 # Tiny stand-in for the released geometry: a (2, 4) token grid instead of (8, 32),
 # 2 blocks instead of 12. Everything that could differ between the two
@@ -132,9 +136,11 @@ def test_encoder_hidden_states_are_the_pre_norm_block_outputs(
 
 
 def test_classifier_reproduces_repo_classifier(config: XenoMAEConfig, spectrogram: torch.Tensor) -> None:
-    """The published classifier is bit-exact against ``ViTProtoLayerwise``."""
+    """The published classifier is bit-exact against ``LayerwiseProtoClassifier``."""
     torch.manual_seed(2)
-    reference = ViTProtoLayerwise(**HEAD, layer_norm=True, **GEOMETRY).eval()
+    reference = LayerwiseProtoClassifier(
+        ViTBackbone(**GEOMETRY), layer_norm=True, **HEAD
+    ).eval()
     published = XenoMAEForAudioClassification(config).eval()
     published.load_state_dict(classifier_state_dict(reference.state_dict()), strict=True)
 

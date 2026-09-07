@@ -9,6 +9,8 @@
 # Deliberately independent of `vit_external.yaml` rather than layered on top of
 # it: that file describes the published baselines' geometry, and the two must be
 # free to drift apart.
+_target_: bioacoustic_ssl.models.ViTBackbone
+
 img_size: [128, 512]
 patch_size: 16
 in_chans: 1

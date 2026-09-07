@@ -67,7 +67,12 @@ from hf_model.conversion import (  # noqa: E402
     encoder_state_dict,
     reference_encoder_kwargs,
 )
-from bioacoustic_ssl.models import ViTEncoder, ViTProtoLayerwise  # noqa: E402
+from bioacoustic_ssl.models import (  # noqa: E402
+    LayerwiseProtoClassifier,
+    ViTBackbone,
+    ViTEncoder,
+)
+from bioacoustic_ssl.models.migration import remap_legacy_state_dict  # noqa: E402
 
 # Pointers into the copied modules, so `AutoModel.from_pretrained(..., trust_remote_code=True)`
 # resolves without this repository. Written into both config.json and
@@ -177,7 +182,7 @@ def export_classifier(ckpt: Path, out: Path, classes: Path) -> None:
     """Export the full-Xeno-Canto classification head with its label map.
 
     Args:
-        ckpt: A ``ViTProtoLayerwise`` probe checkpoint.
+        ckpt: A ``LayerwiseProtoClassifier`` probe checkpoint.
         out: Artifact directory.
         classes: The frozen class parquet the head was trained against.
     """
@@ -190,7 +195,9 @@ def export_classifier(ckpt: Path, out: Path, classes: Path) -> None:
         )
     config = build_config(id2label=dict(zip(labels.label_index, labels.canonical_name, strict=True)))
 
-    state = load_model_state(ckpt)
+    # Probe checkpoints written before the composed arms landed hold the encoder
+    # flat at the top level; this is a no-op on newer ones. Head keys never move.
+    state = remap_legacy_state_dict(load_model_state(ckpt))
     checkpoint_labels = state["head.class_bias"].shape[0]
     if checkpoint_labels != config.num_labels:
         raise SystemExit(
@@ -200,12 +207,12 @@ def export_classifier(ckpt: Path, out: Path, classes: Path) -> None:
             "trained on this label space. Publishing the mismatch would mislabel every logit."
         )
 
-    reference = ViTProtoLayerwise(
+    reference = LayerwiseProtoClassifier(
+        ViTBackbone(**reference_encoder_kwargs()),
         num_classes=config.num_labels,
         mixer="block_diagonal",
         layer_norm=True,
         **RELEASE_HEAD,
-        **reference_encoder_kwargs(),
     )
     reference.load_state_dict(state, strict=True)
 

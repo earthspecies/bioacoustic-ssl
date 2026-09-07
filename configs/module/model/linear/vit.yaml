@@ -1,8 +1,8 @@
 defaults:
-  - /module/model/backbone/vit@_here_
   - _self_
+  - backbone@encoder: vit
 
-_target_: bioacoustic_ssl.models.ViTClassifier
+_target_: bioacoustic_ssl.models.LinearClassifier
 
 # Classification head
 num_classes: ${data.num_classes}

@@ -3,10 +3,10 @@
 # is off live in `backbone/vit_external`. Pair with `data/transforms=audiomae`
 # and the checkpoint produced by `scripts/convert_external_ckpt.py audiomae`.
 defaults:
-  - /module/model/backbone/vit_external@_here_
   - _self_
+  - backbone@encoder: vit_external
 
-_target_: bioacoustic_ssl.models.ViTProtoFloat
+_target_: bioacoustic_ssl.models.ProtoClassifier
 
 # Classification head — identical to the other proto arms, so the comparison is
 # about the backbone.

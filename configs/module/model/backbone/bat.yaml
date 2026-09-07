@@ -13,6 +13,8 @@
 # Geometry is fixed by the checkpoint's own config.json: (1024, 128) input,
 # patch 16, 12 layers, 768 dim, 64x8 token grid, 513 tokens. Pair with
 # `data/transforms=bat`, which produces the matching 1024-frame input.
+_target_: bioacoustic_ssl.models.BatBackbone.from_pretrained
+
 repo_id: lrauch/BAT-vit-b16-pretrainedAS2M
 revision: 175109327540c72f4b678b149e7cfaf0ee45d3e9
 # Only useful when the backbone is trainable; a frozen backbone builds no graph.

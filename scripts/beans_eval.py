@@ -28,7 +28,7 @@ from torch.utils.data import DataLoader, WeightedRandomSampler
 from tqdm import tqdm
 
 from bioacoustic_ssl.data import Compose, compute_sample_weights
-from bioacoustic_ssl.models import ViTClassifier, ViTProtoFloat
+from bioacoustic_ssl.models import Classifier, load_pretrained_encoder
 from bioacoustic_ssl.models.utils.lr_decay import param_groups_lrd
 from bioacoustic_ssl.training.lr_scheduler import CosineWarmupScheduler
 
@@ -199,7 +199,7 @@ def main(fabric: Fabric, cfg: DictConfig) -> None:
 
 def train(fabric: Fabric,
           cfg: DictConfig,
-          model: ViTClassifier,
+          model: Classifier,
           optimizer: torch.optim.Optimizer,
           scheduler: torch.optim.lr_scheduler._LRScheduler,
           criterion,
@@ -277,27 +277,22 @@ def train(fabric: Fabric,
 
 
 @torch.no_grad()
-def _log_layer_weights(model: nn.Module, run: wandb.Run, global_step: int) -> None:
-    """Log the learned layerwise-probing weights for ViTProtoLayerwise.
+def _log_diagnostics(model: Classifier, run: wandb.Run, global_step: int) -> None:
+    """Log whatever the classifier arm reports about itself.
 
-    Logs the softmax-normalised per-layer weight (how much the probe relies on
-    each transformer block) plus a single summary scalar — the softmax-weighted
-    mean layer index — so the layer profile is captured per run. No-op for any
-    other head, so it is safe to call unconditionally.
+    For a layerwise arm that is the softmax-normalised per-layer weight (how
+    much the probe relies on each transformer block) plus a single summary
+    scalar, the softmax-weighted mean block index — already offset to true
+    encoder-block indices when the arm fuses only the last k blocks. Every
+    other arm reports nothing, which is what makes this safe to call
+    unconditionally.
+
+    The keys are the arm's to choose, so a new arm with something to report
+    needs no change here.
     """
-    layer_weights = getattr(model, "layer_weights", None)
-    if layer_weights is None:
-        return
-
-    w = torch.softmax(layer_weights.detach().float(), dim=0).cpu()
-    # Offset by the head's fused-block range (see ViTProtoLayerwise.fusion_blocks).
-    blocks = getattr(model, "fusion_blocks", None) or list(range(1, w.numel() + 1))
-    layers = torch.tensor(blocks, dtype=w.dtype)
-    centroid = float((w * layers).sum())  # 1-indexed; ~last layer if mass is late
-    run.log({
-        **{f"layer_weights/block_{b:02d}": float(v) for b, v in zip(blocks, w)},
-        "layer_weights/centroid": centroid,
-    }, step=global_step)
+    diagnostics = model.diagnostics()
+    if diagnostics:
+        run.log(diagnostics, step=global_step)
 
 
 # Metric used for validation-based model selection (higher is better). Falls
@@ -306,7 +301,7 @@ SELECT_METRIC = "MulticlassAccuracy"
 
 
 def _evaluate_and_track(fabric: Fabric,
-                        model: ViTClassifier,
+                        model: Classifier,
                         criterion,
                         val_loader: DataLoader,
                         val_metrics: list,
@@ -336,7 +331,7 @@ def _evaluate_and_track(fabric: Fabric,
 
 @torch.no_grad()
 def validate(fabric: Fabric,
-             model: ViTClassifier,
+             model: Classifier,
              dataloder: DataLoader,
              criterion,
              metrics: list,
@@ -359,7 +354,7 @@ def validate(fabric: Fabric,
         run.log({f"{prefix}/loss": loss.item(),
                  **{f"{prefix}/{name}": value for name, value in results.items()}},
                  step=global_step)
-        _log_layer_weights(model, run, global_step)
+        _log_diagnostics(model, run, global_step)
 
     for metric in metrics:
         metric.reset()
@@ -388,7 +383,7 @@ def _save_checkpoint(
 
 def _load_checkpoint(
     fabric: Fabric,
-    model: ViTClassifier,
+    model: Classifier,
     cfg: DictConfig,
 ) -> int:
     resume_path = cfg.trainer.get("resume_from_checkpoint")
@@ -396,10 +391,14 @@ def _load_checkpoint(
         return 0
 
     state_dict = fabric.load(resume_path)
-    model_state_dict = {k[len("encoder."):]: v for k, v in state_dict["model"].items() if k.startswith("encoder.")}
-    o = model.load_state_dict(model_state_dict, strict=False)
-    print(o)
-    log.info(o)
+    # `strict=False`: the externally-converted baselines (birdmae, audiomae) are
+    # not guaranteed to carry every buffer our encoder declares, and this call
+    # has always tolerated that. The missing/unexpected lists are logged so a
+    # genuinely wrong checkpoint is still visible.
+    missing, unexpected = load_pretrained_encoder(
+        model, state_dict["model"], strict=False
+    )
+    log.info(f"Loaded pretrained encoder from {resume_path}: {missing=} {unexpected=}")
     return 0
 
 

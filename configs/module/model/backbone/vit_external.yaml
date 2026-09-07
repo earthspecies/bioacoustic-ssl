@@ -14,6 +14,8 @@
 # only in their front-end (`data/transforms`) and their checkpoint, both pinned
 # per arm in the corresponding sweep. BAT is NOT here: it does not load into
 # `ViTEncoder` at all (see proto/bat.yaml).
+_target_: bioacoustic_ssl.models.ViTBackbone
+
 img_size: [512, 128]
 patch_size: 16
 in_chans: 1

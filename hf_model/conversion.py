@@ -39,10 +39,11 @@ RELEASE_GEOMETRY = {
 # hyperparameters, the two that change its shape or its arithmetic.
 RELEASE_HEAD = {"num_prototypes": 20, "proto_chunk": 4096}
 
-# Everything in a `ViTProtoLayerwise` checkpoint that is *not* the encoder. The
-# encoder keys get the `encoder.` prefix the published classifier nests them
-# under; these keep their names.
-HEAD_KEY_PREFIXES = ("head.", "layer_weights", "layer_norms.")
+# The published `XenoMAEForAudioClassification` holds its fusion parameters flat
+# (`layer_weights`, `layer_norms.*`), where the training-time
+# `LayerwiseProtoClassifier` owns them through a `LayerFusion` submodule. That
+# one prefix is the whole difference between the two layouts.
+FUSION_PREFIX = "fusion."
 
 
 def encoder_state_dict(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
@@ -68,12 +69,16 @@ def encoder_state_dict(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Ten
 
 
 def classifier_state_dict(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-    """Published classifier weights from a ``ViTProtoLayerwise`` state dict.
+    """Published classifier weights from a ``LayerwiseProtoClassifier`` state dict.
 
-    The probe checkpoint holds its frozen encoder flat alongside the head, so
-    the encoder keys are the ones that move: they nest under ``encoder.``, while
-    the fusion weights, the per-block norms and the prototypical head keep their
-    names.
+    Both layouts nest the backbone under ``encoder.`` and the prototypical head
+    under ``head.``, so those keys do not move at all. Only the fusion
+    parameters differ: the training-time arm owns them through a ``LayerFusion``
+    submodule, and the published module holds them flat.
+
+    A probe checkpoint written before the composed arms landed has its encoder
+    flat at the top level instead; run it through
+    :func:`bioacoustic_ssl.models.migration.remap_legacy_state_dict` first.
 
     Args:
         state: The training-time state dict.
@@ -82,7 +87,7 @@ def classifier_state_dict(state: Mapping[str, torch.Tensor]) -> dict[str, torch.
         The same tensors under the published key names.
     """
     return {
-        key if key.startswith(HEAD_KEY_PREFIXES) else f"encoder.{key}": value
+        key.removeprefix(FUSION_PREFIX): value
         for key, value in state.items()
     }
 
@@ -115,7 +120,7 @@ def reference_encoder_kwargs() -> dict[str, object]:
     than from two that have to be kept in step by hand.
 
     Returns:
-        Keyword arguments for ``ViTEncoder`` / ``ViTProtoLayerwise``.
+        Keyword arguments for ``ViTEncoder`` / ``ViTBackbone``.
     """
     return {
         "img_size": (RELEASE_GEOMETRY["num_mel_bins"], RELEASE_GEOMETRY["num_frames"]),
@@ -133,7 +138,7 @@ def reference_encoder_kwargs() -> dict[str, object]:
 
 
 __all__ = [
-    "HEAD_KEY_PREFIXES",
+    "FUSION_PREFIX",
     "RELEASE_GEOMETRY",
     "RELEASE_HEAD",
     "build_config",

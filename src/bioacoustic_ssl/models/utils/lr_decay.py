@@ -1,3 +1,12 @@
+"""Layer-wise learning-rate decay parameter groups.
+
+Backbone parameters are grouped by depth so that earlier blocks train with a
+smaller step than later ones (BEiT's rule); head-side parameters optionally get
+a single fixed learning rate instead. The split between the two is structural —
+a classifier's backbone is whatever sits under ``encoder.`` — so adding a head
+parameter never needs a change here.
+"""
+
 from __future__ import annotations
 
 from typing import Any
@@ -48,51 +57,49 @@ def param_groups_lrd(
         layer_decay: Multiplicative factor per layer for lr decay.
         prototype_lr: When set, all non-backbone (head-side) trainable params are
             removed from the layer-decay groups and placed in a dedicated group
-            with this fixed absolute learning rate. This covers the prototype
-            head (``head.prototype_vectors``, and ``head.linear.*`` or
-            ``head.class_weight`` / ``head.class_bias`` depending on the mixer)
-            as well as the
-            layerwise-fusion params of :class:`ViTProtoLayerwise`
-            (``layer_weights``, ``layer_norms.*``). The layer-decay / ``base_lr``
-            groups are then left with genuine backbone params only. The head is
-            split into ``head_decay`` / ``head_no_decay`` on the same rule the
-            backbone uses (1-dim params exempt), plus ``prototype_vectors``,
-            which is L2-normalised on every forward and so cannot be affected
-            by decay except through its optimisation dynamics. Leave as
-            ``None`` (default) for standard :class:`ViTClassifier` usage.
+            with this fixed absolute learning rate. "Head-side" is simply
+            everything not under ``encoder.``, since a
+            :class:`~bioacoustic_ssl.models.classifiers.Classifier` mounts its
+            backbone there and keeps its own parameters outside it — so this
+            covers the prototype head, the linear head, and a layerwise arm's
+            ``fusion.*`` without naming any of them, and a new arm's parameters
+            are classified correctly the day it is written. The layer-decay /
+            ``base_lr`` groups are then left with genuine backbone params only.
+            The head is split into ``head_decay`` / ``head_no_decay`` on the
+            same rule the backbone uses (1-dim params exempt), plus
+            ``prototype_vectors``, which is L2-normalised on every forward and
+            so cannot be affected by decay except through its optimisation
+            dynamics. Leave as ``None`` (default) for plain linear-probe usage.
         layer_weights_lr: When set (requires ``prototype_lr``), the layerwise
-            softmax-fusion weights (``layer_weights`` of
-            :class:`ViTProtoLayerwise`) are split out of the head group into
-            their own group at this fixed absolute learning rate — useful to run
-            the 12-dim block-selection softmax cooler than the head so it does
-            not collapse onto a single block prematurely. When ``None`` (default)
-            ``layer_weights`` stays folded into the head group at ``prototype_lr``.
+            softmax-fusion weights (``fusion.layer_weights`` of
+            :class:`~bioacoustic_ssl.models.classifiers.LayerwiseProtoClassifier`)
+            are split out of the head group into their own group at this fixed
+            absolute learning rate — useful to run the 12-dim block-selection
+            softmax cooler than the head so it does not collapse onto a single
+            block prematurely. When ``None`` (default) they stay folded into the
+            head group at ``prototype_lr``.
     """
     if no_weight_decay_list is None:
         no_weight_decay_list = []
 
     def _is_layer_weights(name: str) -> bool:
-        return name.startswith("layer_weights")
+        return name == "fusion.layer_weights"
 
     def _is_head_param(name: str) -> bool:
-        return (
-            "prototype_vectors" in name
-            or "head.linear" in name
-            # block-diagonal mixer of PrototypicalFloat — the same role
-            # `head.linear` plays for the dense mixer, so the same group.
-            or "head.class_weight" in name
-            or "head.class_bias" in name
-            or _is_layer_weights(name)
-            or name.startswith("layer_norms")
-        )
+        # The complement of the backbone, not a list of head parameter names. A
+        # `Classifier` mounts its encoder at `encoder` and keeps everything of
+        # its own outside that prefix, so this needs no maintenance when an arm
+        # adds a parameter — which the old positive list did, once per mixer and
+        # again for the layerwise fusion.
+        return not name.startswith("encoder.")
 
     param_group_names: dict[str, dict[str, Any]] = {}
     param_groups: dict[str, dict[str, Any]] = {}
 
-    if hasattr(model, "encoder"):
-        num_layers = len(model.encoder.blocks) + 1
-    else:
-        num_layers = len(model.blocks) + 1
+    # A `Classifier` always nests its backbone at `encoder`; MAE does too. The
+    # bare-`model.blocks` fallback was for the fused classifier classes, which
+    # *were* the encoder.
+    num_layers = len(model.encoder.blocks) + 1
 
     layer_scales = [layer_decay ** (num_layers - i) for i in range(num_layers + 1)]
 

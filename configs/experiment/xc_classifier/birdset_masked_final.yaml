@@ -3,7 +3,7 @@
 # FINAL-LAYER arm of the masked BirdSet evaluation. Identical to
 # xc_classifier/birdset_masked in every respect except the head it scores: the
 # prototypical head read off the encoder's last block (`proto/vit_xc`,
-# ViTProtoFloat) rather than off a learned softmax fusion of the last 4 blocks.
+# ProtoClassifier) rather than off a learned softmax fusion of the last 4 blocks.
 # It scores the head trained by scripts/slurm/xc_classifier/vit_finallayer_capacity_h100.sh.
 #
 # See birdset_masked.yaml for the full rationale — what logit masking does and
@@ -14,8 +14,8 @@
 # WHY THIS IS A SEPARATE FILE rather than a `module/model=proto/vit_xc` override
 # on the sibling config: that config assigns `module.model.fusion_layers`, which
 # is a global-package assignment applied whichever model group is selected. Point
-# it at ViTProtoFloat and the key survives into `**encoder_kwargs`, giving
-# `TypeError: ViTEncoder.__init__() got an unexpected keyword argument
+# it at ProtoClassifier and the key survives into `**proto_kwargs`, giving
+# `TypeError: PrototypicalFloat.__init__() got an unexpected keyword argument
 # 'fusion_layers'`. Loud rather than silent, but the head shape and the
 # checkpoint have to travel together regardless — so each head gets a config that
 # describes it completely, the same way configs/experiment/sweeps/*/birdset/
