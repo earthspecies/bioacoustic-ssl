@@ -189,16 +189,21 @@ together, and finetune is a little ahead of both. Linear probing cannot rank the
 backbones at all, giving 0.13 against 0.46 cmAP on identical frozen weights.
 
 External baselines load bit-exactly into our own `ViTEncoder`, with no wrapper and
-no `timm` or `transformers` at runtime. Convert once, then probe with the normal
-configs:
+no `timm`, `transformers` or `huggingface_hub` at runtime. Their weights arrive
+with the backbone — downloaded into `checkpoints/` on first use and strict-loaded
+at construction — so probing one needs no preparation step and no checkpoint
+argument:
 
 ```bash
-uv run python scripts/convert_external_ckpt.py birdmae_base   # or audiomae
+uv run python scripts/birdset_eval.py   module/model=layerwise/birdmae data/transforms=birdmae   data/datasets=train/birdset/hsn
 ```
 
-`scripts/slurm/examples/birdmae_base_birdset.sh` runs the conversion and the probe
-as one job, and shows the triple that has to move together: the checkpoint,
-`module/model=*/birdmae` for the external geometry, and `data/transforms=birdmae`.
+BAT works the same way (`module/model=proto/bat data/transforms=bat`), and so
+does AudioMAE. What still has to move together is the pair
+`module/model=*/birdmae` and `data/transforms=birdmae`;
+`scripts/slurm/examples/birdmae_base_birdset.sh` shows it as one job.
+`scripts/convert_external_ckpt.py` remains for materialising one of these
+baselines as a `.ckpt`, which is no longer required to probe it.
 
 ## The HuggingFace release
 

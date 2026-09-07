@@ -1,10 +1,11 @@
 # Bird-MAE-Base (DBD-research-group/Bird-MAE-Base) with the shared prototypical
-# head. Geometry and the reason `qkv_norm` is off live in `backbone/vit_external`.
-# Pair with `data/transforms=birdmae` and the checkpoint produced by
-# `scripts/convert_external_ckpt.py birdmae_base`.
+# head. Geometry, the reason `qkv_norm` is off, and the weight fetch live in
+# `backbone/birdmae` -> `backbone/vit_external`. Pair with
+# `data/transforms=birdmae`; the published weights arrive with the backbone, so
+# no checkpoint needs naming.
 defaults:
   - _self_
-  - backbone@encoder: vit_external
+  - backbone@encoder: birdmae
 
 _target_: bioacoustic_ssl.models.ProtoClassifier
 

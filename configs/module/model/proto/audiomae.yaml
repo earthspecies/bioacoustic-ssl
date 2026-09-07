@@ -1,10 +1,10 @@
 # AudioMAE (facebookresearch/AudioMAE, AudioSet-2M) with the shared prototypical
 # head, probed at AudioMAE's own 5 s geometry. Geometry and the reason `qkv_norm`
 # is off live in `backbone/vit_external`. Pair with `data/transforms=audiomae`
-# and the checkpoint produced by `scripts/convert_external_ckpt.py audiomae`.
+# `backbone/audiomae`, which also fetches the published weights.
 defaults:
   - _self_
-  - backbone@encoder: vit_external
+  - backbone@encoder: audiomae
 
 _target_: bioacoustic_ssl.models.ProtoClassifier
 

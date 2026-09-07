@@ -15,8 +15,9 @@ so do not reformat, rename or tidy it. Every deviation is marked ``# VENDOR:``:
 3. Optional gradient checkpointing over the block loop
    (``config.grad_checkpoint``); BAT ships none and 513 tokens is ~2x our other
    arms.
-4. ``BatModel.from_pretrained``: loads ``config.json`` + ``model.safetensors``
-   from the Hub with ``load_state_dict(strict=True)``.
+4. ``from_pretrained`` is *removed*, not adapted. Weight fetching lives in
+   ``BatBackbone.from_pretrained``, so nothing under ``architectures/`` imports
+   ``huggingface_hub`` or ``safetensors`` -- this file is plain torch + numpy.
 
 BAT must never be converted into ``ViTEncoder`` (its gated attention and
 post-norm residual structure would be silently dropped, giving a plausible bad
@@ -28,7 +29,6 @@ number), so it is deliberately absent from ``scripts/convert_external_ckpt.py``.
 # (vendored: linting and formatting are off so the file stays byte-comparable
 #  with upstream; do not remove these two directives)
 
-import json  # VENDOR: for from_pretrained
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, Dict, Optional, Tuple
@@ -38,8 +38,6 @@ import torch
 import torch.utils.checkpoint  # VENDOR: for grad_checkpoint
 from torch import Tensor, nn
 import torch.nn.functional as F
-from huggingface_hub import hf_hub_download  # VENDOR: for from_pretrained
-from safetensors.torch import load_file  # VENDOR: for from_pretrained
 
 from .configuration_bat import BatConfig
 
@@ -330,19 +328,12 @@ class BatModel(BatPreTrainedModel):
         )
         self.post_init()
 
-    # VENDOR: loader replacing `PreTrainedModel.from_pretrained`. `strict=True` is
-    # the correctness gate for this whole arm (every key except `pre_norm.*` and
-    # `attn.gate.*` collides name-for-name with our `ViTEncoder`, so a lenient
-    # load would silently drop the gates) — do not relax it.
-    @classmethod
-    def from_pretrained(cls, repo_id: str, revision: Optional[str] = None, **config_overrides: Any) -> "BatModel":
-        with open(hf_hub_download(repo_id, "config.json", revision=revision)) as f:
-            config_dict = json.load(f)
-        config_dict.update(config_overrides)
-        model = cls(cls.config_class(**config_dict))
-        state_dict = load_file(hf_hub_download(repo_id, "model.safetensors", revision=revision))
-        model.load_state_dict(state_dict, strict=True)
-        return model
+    # VENDOR: `from_pretrained` lived here; it is now
+    # `BatBackbone.from_pretrained`, which downloads the checkpoint into the
+    # repo's `checkpoints/` and loads it with `strict=True` — the correctness
+    # gate for this whole arm (every key except `pre_norm.*` and `attn.gate.*`
+    # collides name-for-name with our `ViTEncoder`, so a lenient load would
+    # silently drop the gates).
 
     def _init_weights(self, module: nn.Module) -> None:
         if isinstance(module, nn.Linear):

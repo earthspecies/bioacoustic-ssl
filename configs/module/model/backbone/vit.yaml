@@ -5,10 +5,7 @@
 # (n_mels, frames) input, token grid (8, 32), 257 tokens at 5 s.
 # `qkv_norm: true` — our pretraining used QK-norm, unlike the published
 # baselines. Pair with `data/transforms=default` (or `multiclass`).
-#
-# Deliberately independent of `vit_external.yaml` rather than layered on top of
-# it: that file describes the published baselines' geometry, and the two must be
-# free to drift apart.
+
 _target_: bioacoustic_ssl.models.ViTBackbone
 
 img_size: [128, 512]

@@ -144,10 +144,8 @@ class PrototypicalFloat(nn.Module):  # protofloat
 class ProtoClassifier(Classifier):
     """Backbone + :class:`PrototypicalFloat` over the focal-similarity grid.
 
-    The composed replacement for
-    ``ViTProtoFloat`` and ``BatProtoFloat`` (now frozen in
-    ``tests/utils/legacy_models.py``), which
-    were the same head hand-copied onto two backbones. Here the head and the
+    The composed replacement for the since-deleted ``ViTProtoFloat`` and
+    ``BatProtoFloat``, which were the same head hand-copied onto two backbones. Here the head and the
     featurization are written once and the backbone is a constructor argument,
     so ``ProtoClassifier(ViTBackbone(...))`` and
     ``ProtoClassifier(BatBackbone(...))`` are provably the same probe.

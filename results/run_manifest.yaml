@@ -63,8 +63,8 @@ arms:
   NASA_ev_1M: {checkpoint: XC_nasa_1M.ckpt, corpus: "XC + NASA events", pretrain_steps: 1000000, published_weights: false}
   NASA_rg_400k: {checkpoint: XC_nasa_400k_v2.ckpt, corpus: "XC + NASA regions v2", pretrain_steps: 400000, published_weights: false}
   NASA_rg50_400k: {checkpoint: XC_nasa_50_400k.ckpt, corpus: "XC + NASA regions bal.", pretrain_steps: 400000, published_weights: false}
-  AudioMAE: {checkpoint: audiomae.ckpt, corpus: "external (AudioSet)", pretrain_steps: null, published_weights: false, note: "converted by scripts/convert_external_ckpt.py"}
-  BirdMAE_Base: {checkpoint: birdmae_base.ckpt, corpus: "external (XCL)", pretrain_steps: null, published_weights: false, note: "converted by scripts/convert_external_ckpt.py"}
+  AudioMAE: {checkpoint: audiomae.ckpt, corpus: "external (AudioSet)", pretrain_steps: null, published_weights: false, note: "these runs resumed from a checkpoint written by scripts/convert_external_ckpt.py; the arm now fetches the same weights itself (bit-identical) and records checkpoint: null"}
+  BirdMAE_Base: {checkpoint: birdmae_base.ckpt, corpus: "external (XCL)", pretrain_steps: null, published_weights: false, note: "these runs resumed from a checkpoint written by scripts/convert_external_ckpt.py; the arm now fetches the same weights itself (bit-identical) and records checkpoint: null"}
   BAT: {checkpoint: null, corpus: "external (bat baseline)", pretrain_steps: null, published_weights: false}
 
 heads:

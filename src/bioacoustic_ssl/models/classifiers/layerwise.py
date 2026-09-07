@@ -41,10 +41,6 @@ class LayerFusion(nn.Module):
             of its mass on blocks 9-12. Restricting the pool removes the early
             attractor instead of steering around it, and blocks 5-7 — dead in
             every head measured — go with it.
-        norm_eps: Epsilon for those LayerNorms (default: 1e-6). They belong to
-            the fusion, not to the encoder, so this is an argument here rather
-            than something read off the backbone — every backbone in this repo
-            uses 1e-6, so the default reproduces the published runs.
 
     Raises:
         ValueError: If ``fusion_layers`` is outside ``[1, encoder.depth]``.
@@ -183,8 +179,6 @@ class LayerwiseProtoClassifier(ProtoClassifier):
         layer_norm: Per-block LayerNorm before the weighted sum. See
             :class:`LayerFusion`.
         fusion_layers: Restrict the fusion to the last ``k`` blocks. See
-            :class:`LayerFusion`.
-        norm_eps: Epsilon for the fusion's per-layer LayerNorms. See
             :class:`LayerFusion`.
         **proto_kwargs: Forwarded to :class:`PrototypicalFloat` — ``topk_k``,
             ``mixer``, ``proto_chunk``, ``non_negative_class_weight``.

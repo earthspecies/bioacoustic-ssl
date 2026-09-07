@@ -13,11 +13,15 @@ defaults:
   - override /data/transforms: birdmae
   - override /module/model: layerwise/birdmae
 
-run_name: ${data.datasets.test.split}-${trainer.resume_from_checkpoint}-${seed}-layerwise
+run_name: ${data.datasets.test.split}-BirdMAE_Base-${seed}-layerwise
 
 hydra:
   sweeper:
     params:
       seed: 1
       data/datasets: train/birdset/hsn, train/birdset/nbp, train/birdset/nes, train/birdset/per, train/birdset/pow, train/birdset/sne, train/birdset/ssw, train/birdset/uhh
-      trainer.resume_from_checkpoint: ${paths.ckpt_dir}/birdmae_base.ckpt
+      # Restated even though `trainer/train.yaml` already defaults to null: it
+      # must be null for this arm, and a `trainer:` block above would not be able
+      # to enforce it (train.yaml's defaults list merges the `trainer` group
+      # AFTER `experiment`, so only a sweeper/CLI override outranks it).
+      trainer.resume_from_checkpoint: 'null'

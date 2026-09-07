@@ -8,8 +8,9 @@
 # the other proto-probing sweeps (base_lr, prototype_lr, layer_decay, loss,
 # metrics, max_steps), so this is a clean cross-model contrast.
 #
-# No checkpoint step: `proto/bat` pulls the weights from the Hub at construction
-# with `strict=True`, so `resume_from_checkpoint` stays null. Pointed at one of
+# No checkpoint step: `proto/bat` fetches the published weights into
+# `${paths.ckpt_dir}` on first use and loads them at construction with
+# `strict=True`, so `resume_from_checkpoint` stays null. Pointed at one of
 # our own XC checkpoints it would hand `_load_checkpoint` keys that, once
 # `encoder.`-stripped, match nothing in this model — `strict=False` would report
 # that and carry on, i.e. fail silently.

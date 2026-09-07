@@ -76,10 +76,6 @@ def classifier_state_dict(state: Mapping[str, torch.Tensor]) -> dict[str, torch.
     parameters differ: the training-time arm owns them through a ``LayerFusion``
     submodule, and the published module holds them flat.
 
-    A probe checkpoint written before the composed arms landed has its encoder
-    flat at the top level instead; run it through
-    :func:`bioacoustic_ssl.models.migration.remap_legacy_state_dict` first.
-
     Args:
         state: The training-time state dict.
 

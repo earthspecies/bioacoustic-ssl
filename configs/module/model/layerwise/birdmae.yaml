@@ -1,9 +1,9 @@
 # Bird-MAE-Base with the layerwise-fusion proto head. Same backbone and the same
-# pairing as `proto/birdmae.yaml` (`data/transforms=birdmae`, the converted
-# birdmae_base checkpoint).
+# pairing as `proto/birdmae.yaml` (`data/transforms=birdmae`); the published
+# weights arrive with `backbone/birdmae`.
 defaults:
   - _self_
-  - backbone@encoder: vit_external
+  - backbone@encoder: birdmae
 
 _target_: bioacoustic_ssl.models.LayerwiseProtoClassifier
 

@@ -9,8 +9,7 @@ from .features import cls_gap_pool, cls_pool, gap_pool
 class LinearClassifier(Classifier):
     """Backbone + a single linear layer over a pooled token representation.
 
-    The composed replacement for
-    ``ViTClassifier`` (now frozen in ``tests/utils/legacy_models.py``). The
+    The composed replacement for the since-deleted ``ViTClassifier``. The
     pooling choice and the input-dimension arithmetic it implies live together
     here, so the layer cannot disagree with the dimension it was built at —
     the failure the old ``embed_dim * (2 if pool == "cls_gap" else 1)`` line

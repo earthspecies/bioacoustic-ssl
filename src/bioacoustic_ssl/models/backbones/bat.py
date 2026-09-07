@@ -1,21 +1,29 @@
-"""The vendored BAT encoder, presented as a backbone.
+"""BAT, presented as a backbone — and the only place BAT meets the Hub.
 
-Subclasses :class:`BatModel` for the same reason :class:`ViTBackbone`
-subclasses :class:`ViTEncoder` — it keeps parameter names one ``encoder.``
-deep, which is what ``get_layer_id_for_vit`` expects. It adds no parameters,
-so the vendored ``from_pretrained`` (which loads with ``strict=True``, the
-correctness gate for this arm) keeps working through ``cls`` unchanged, and
-``modeling_bat.py`` stays byte-diffable against the pinned upstream revision.
+The vendored encoder under ``..architectures.bat`` is plain torch: it knows the
+architecture and nothing about where weights come from. This module is the
+other half — :meth:`BatBackbone.from_pretrained` downloads the published
+checkpoint into the repo's ``checkpoints/`` and loads it — so the split is the
+same one ``ViTBackbone`` has, where ``ViTEncoder`` never reads a file either.
 """
 
 from __future__ import annotations
 
+import json
+from typing import Any
+
 import torch
+from safetensors.torch import load_file
 
 from ..architectures.bat.configuration_bat import BatConfig
 from ..architectures.bat.modeling_bat import BatModel
+from ..checkpoints import fetch_checkpoint
 from ..interfaces import BackboneOutput
 
+#: The published BAT ViT-B/16 (AudioSet-2M, ICML 2026) and the exact commit our
+#: numbers were measured against. Pinned rather than ``"main"``: the revision is
+#: part of the local cache path, so a bump here re-downloads instead of reusing
+#: weights that no longer match.
 BAT_REPO_ID = "lrauch/BAT-vit-b16-pretrainedAS2M"
 BAT_REVISION = "175109327540c72f4b678b149e7cfaf0ee45d3e9"
 
@@ -42,11 +50,12 @@ class BatBackbone(BatModel):
     """
 
     def __init__(self, config: BatConfig) -> None:
-        """Build the backbone from a :class:`BatConfig`.
+        """Build the backbone from a :class:`BatConfig`, with random weights.
 
-        Prefer :meth:`from_pretrained` — weights arrive from the Hub with
-        ``strict=True``, so this arm needs no checkpoint resume. Direct
-        construction is for tests, which build a tiny geometry offline.
+        Prefer :meth:`from_pretrained`, which brings both the geometry and the
+        weights off the published checkpoint — so this arm needs no
+        ``trainer.resume_from_checkpoint``. Direct construction is for tests,
+        which build a tiny geometry offline.
 
         Args:
             config: A :class:`BatConfig`.
@@ -55,6 +64,56 @@ class BatBackbone(BatModel):
         self._always_frozen: tuple[str, ...] = (
             () if config.pos_trainable else ("pos_embed",)
         )
+
+    @classmethod
+    def from_pretrained(
+        cls,
+        repo_id: str = BAT_REPO_ID,
+        revision: str = BAT_REVISION,
+        **config_overrides: Any,
+    ) -> "BatBackbone":
+        """Build the backbone from the published checkpoint.
+
+        Replaces the ``from_pretrained`` the vendored ``BatModel`` carried,
+        which went through ``huggingface_hub``. The two files are fetched by
+        :func:`~bioacoustic_ssl.models.checkpoints.fetch_checkpoint`, which
+        caches them under ``checkpoints/<repo>@<revision>/`` in this clone and
+        downloads only on the first call — so a fresh clone needs no manual
+        setup step, and a cluster job with a warm ``$CKPT_DIR`` needs no
+        network at all.
+
+        The geometry comes from the checkpoint's own ``config.json`` rather
+        than from our configs: there is exactly one released BAT, and letting
+        a config restate its 12 layers and 768 dims would only create
+        something that can disagree with the weights. ``config_overrides`` is
+        for the settings that are genuinely ours to choose — ``grad_checkpoint``
+        is the one the model configs pass.
+
+        The load stays ``strict=True``, and that is the correctness gate for
+        this whole arm: every key except ``pre_norm.*`` and ``attn.gate.*``
+        collides name-for-name with our :class:`ViTEncoder`, so a lenient load
+        is exactly how BAT's gates would go missing unnoticed. A mismatch
+        between the checkpoint and the built module therefore fails loudly out
+        of ``load_state_dict``.
+
+        Args:
+            repo_id: The HuggingFace repo holding ``config.json`` and
+                ``model.safetensors``. Defaults to :data:`BAT_REPO_ID`.
+            revision: Commit to pin. Defaults to :data:`BAT_REVISION`.
+            **config_overrides: Applied on top of the checkpoint's config.
+
+        Returns:
+            The backbone, with every published weight loaded.
+        """
+        config_file = fetch_checkpoint(repo_id, "config.json", revision)
+        weights_file = fetch_checkpoint(repo_id, "model.safetensors", revision)
+
+        config_dict = json.loads(config_file.read_text(encoding="utf-8"))
+        config_dict.update(config_overrides)
+
+        model = cls(BatConfig(**config_dict))
+        model.load_state_dict(load_file(weights_file), strict=True)
+        return model
 
     # The two properties an arm reads at construction, off the config that
     # built this encoder.

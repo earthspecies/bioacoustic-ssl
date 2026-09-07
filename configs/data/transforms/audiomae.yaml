@@ -7,7 +7,7 @@
 #   norm_stats    = {audioset: [-4.2677393, 4.5689974], esc50: [-6.6268, ...]}
 # Our clips are 5 s like ESC-50's, so 512 frames is the faithful choice (the
 # checkpoint's 513-token pos_embed is re-gridded to the (8, 32) sincos grid by
-# scripts/convert_external_ckpt.py, exactly as AudioMAE does for ESC-50).
+# `load_published_vit`, exactly as AudioMAE does for ESC-50).
 #
 # mean/std below were fitted the same way, on 512 clean XC-train clips at
 # 16 kHz: -7.6314 / 4.3335. Fitted on the probe's *training* corpus only, so no

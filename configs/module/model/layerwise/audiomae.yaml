@@ -1,9 +1,9 @@
 # AudioMAE with the layerwise-fusion proto head. Same backbone and the same
-# pairing as `proto/audiomae.yaml` (`data/transforms=audiomae`, the converted
-# audiomae checkpoint).
+# pairing as `proto/audiomae.yaml` (`data/transforms=audiomae`); the published
+# weights arrive with `backbone/audiomae`.
 defaults:
   - _self_
-  - backbone@encoder: vit_external
+  - backbone@encoder: audiomae
 
 _target_: bioacoustic_ssl.models.LayerwiseProtoClassifier
 

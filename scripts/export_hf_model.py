@@ -72,7 +72,6 @@ from bioacoustic_ssl.models import (  # noqa: E402
     ViTBackbone,
     ViTEncoder,
 )
-from bioacoustic_ssl.models.migration import remap_legacy_state_dict  # noqa: E402
 
 # Pointers into the copied modules, so `AutoModel.from_pretrained(..., trust_remote_code=True)`
 # resolves without this repository. Written into both config.json and
@@ -195,9 +194,7 @@ def export_classifier(ckpt: Path, out: Path, classes: Path) -> None:
         )
     config = build_config(id2label=dict(zip(labels.label_index, labels.canonical_name, strict=True)))
 
-    # Probe checkpoints written before the composed arms landed hold the encoder
-    # flat at the top level; this is a no-op on newer ones. Head keys never move.
-    state = remap_legacy_state_dict(load_model_state(ckpt))
+    state = load_model_state(ckpt)
     checkpoint_labels = state["head.class_bias"].shape[0]
     if checkpoint_labels != config.num_labels:
         raise SystemExit(

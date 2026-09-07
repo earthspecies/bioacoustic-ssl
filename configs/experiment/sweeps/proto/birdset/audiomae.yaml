@@ -5,11 +5,12 @@
 # 16 kHz, 512 frames as it uses for 5 s clips, zero pad, mean/std re-fitted on
 # our XC-train corpus) rather than ours.
 #
-# The checkpoint is produced by `scripts/convert_external_ckpt.py audiomae`,
-# which the launcher script runs before fanning out; it also re-grids the
-# 513-token pos_embed onto the (8, 32) sincos grid. Model + transforms +
-# checkpoint are pinned together here: they must vary as a unit, so the sweeper
-# only crosses datasets and seeds.
+# No checkpoint step: `proto/audiomae` fetches the published weights into
+# `${paths.ckpt_dir}` on first use and loads them at construction with
+# `strict=True` — re-gridding the 513-token pos_embed on the way — so
+# `resume_from_checkpoint` stays null. Model and transforms are pinned together
+# here: they must vary as a unit, so the sweeper only crosses datasets and
+# seeds.
 #
 # The Bird-MAE paper's Audio-MAE row (HSNval 19.42 proto) fed it 32 kHz audio, so
 # it is not directly comparable — this arm uses AudioMAE's native 16 kHz
@@ -21,9 +22,19 @@ defaults:
   - override /data/transforms: audiomae
   - override /module/model: proto/audiomae
 
+# `AudioMAE` stands in for the checkpoint token train.yaml interpolates
+# here, so the name keeps the <split>-<arm>-<seed> shape the
+# eval-aggregation tooling parses. The weights come with the backbone, so
+# there is no checkpoint path to name.
+run_name: ${data.datasets.test.split}-AudioMAE-${seed}
+
 hydra:
   sweeper:
     params:
       seed: 1
       data/datasets: train/birdset/hsn, train/birdset/nbp, train/birdset/nes, train/birdset/per, train/birdset/pow, train/birdset/sne, train/birdset/ssw, train/birdset/uhh
-      trainer.resume_from_checkpoint: ${paths.ckpt_dir}/audiomae.ckpt
+      # Restated even though `trainer/train.yaml` already defaults to null: it
+      # must be null for this arm, and a `trainer:` block above would not be able
+      # to enforce it (train.yaml's defaults list merges the `trainer` group
+      # AFTER `experiment`, so only a sweeper/CLI override outranks it).
+      trainer.resume_from_checkpoint: 'null'

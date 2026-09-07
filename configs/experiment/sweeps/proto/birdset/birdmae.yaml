@@ -4,10 +4,11 @@
 # downstream tasks, using Bird-MAE's own preprocessing (kaldi fbank at 32 kHz,
 # 512 frames, min-value pad, -7.2 / 4.43) rather than ours.
 #
-# The checkpoint is produced by `scripts/convert_external_ckpt.py birdmae_base`,
-# which the launcher script runs before fanning out. Model + transforms +
-# checkpoint are pinned together here: they must vary as a unit, so the sweeper
-# only crosses datasets and seeds.
+# No checkpoint step: `proto/birdmae` fetches the published weights into
+# `${paths.ckpt_dir}` on first use and loads them at construction with
+# `strict=True`, so `resume_from_checkpoint` stays null. Model and transforms
+# are pinned together here: they must vary as a unit, so the sweeper only
+# crosses datasets and seeds.
 #
 # Reference: published proto-probing MAP is HSNval 43.84 / 49.97, POW 37.67 /
 # 51.73, PER 20.72 / 31.38, NES 28.11 / 37.80, UHH 26.46 / 29.97, NBP 62.68 /
@@ -21,9 +22,19 @@ defaults:
   - override /data/transforms: birdmae
   - override /module/model: proto/birdmae
 
+# `BirdMAE_Base` stands in for the checkpoint token train.yaml interpolates
+# here, so the name keeps the <split>-<arm>-<seed> shape the
+# eval-aggregation tooling parses. The weights come with the backbone, so
+# there is no checkpoint path to name.
+run_name: ${data.datasets.test.split}-BirdMAE_Base-${seed}
+
 hydra:
   sweeper:
     params:
       seed: 1
       data/datasets: train/birdset/hsn, train/birdset/nbp, train/birdset/nes, train/birdset/per, train/birdset/pow, train/birdset/sne, train/birdset/ssw, train/birdset/uhh
-      trainer.resume_from_checkpoint: ${paths.ckpt_dir}/birdmae_base.ckpt
+      # Restated even though `trainer/train.yaml` already defaults to null: it
+      # must be null for this arm, and a `trainer:` block above would not be able
+      # to enforce it (train.yaml's defaults list merges the `trainer` group
+      # AFTER `experiment`, so only a sweeper/CLI override outranks it).
+      trainer.resume_from_checkpoint: 'null'

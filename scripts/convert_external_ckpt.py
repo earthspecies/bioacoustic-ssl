@@ -1,98 +1,62 @@
-"""Convert published Bird-MAE / AudioMAE ViT-B weights into our checkpoint format.
+"""Materialise published Bird-MAE / AudioMAE ViT-B weights as one of our checkpoints.
 
-Both released encoders are architecturally identical to our :class:`ViTEncoder`
-(verified bit-exact against the reference implementations), so probing them needs
-no wrapper model — only a state dict the eval scripts already know how to load:
-nested under ``"model"`` with every key prefixed ``"encoder."``.
+**This is no longer a required step.** The birdmae/audiomae arms fetch and load
+the published weights themselves — `configs/module/model/backbone/vit_external`
+targets `load_published_vit`, which caches the checkpoint under
+`$CKPT_DIR`/`checkpoints/` on first use, exactly as the BAT arm does. Probing a
+baseline needs no conversion run and no `trainer.resume_from_checkpoint`.
 
-``pos_embed`` is deliberately kept: our encoder builds its sincos grid the other
-way round, and it is the checkpoint's own tensor overwriting that buffer on load
-that makes the forward pass match the published models exactly.
+What is left here is the *materialisation*: writing a single `.ckpt` in our
+training format (nested under `"model"`, every key prefixed `"encoder."`) for the
+cases where a file is what you want — pinning an exact tensor set alongside a
+reported number, seeding a finetuning run from disk, or handing the weights to
+something that does not build a backbone.
 
     uv run python scripts/convert_external_ckpt.py birdmae_base
     uv run python scripts/convert_external_ckpt.py audiomae --out checkpoints/amae.ckpt
 
-Then probe as usual, with the matching model + transform configs:
-
-    uv run python scripts/birdset_eval.py \
-        module/model=proto/birdmae data/transforms=birdmae \
-        trainer.resume_from_checkpoint=checkpoints/birdmae_base.ckpt
+The conversion itself lives in `bioacoustic_ssl.models.backbones.external`, so
+what this writes is by construction the same encoder the arms probe: the state
+dict of a `ViTBackbone` that has already taken the published weights with
+`strict=True`. BAT is deliberately absent — it does not load into our
+`ViTEncoder` at all, so there is nothing to convert.
 """
 
 from dotenv import load_dotenv
-load_dotenv()  # load repo .env (secrets, HF cache, CA bundle) before other imports
+load_dotenv()  # load repo .env (secrets, cache paths, CA bundle) before other imports
 
 import argparse
 from pathlib import Path
 
 import torch
-from huggingface_hub import hf_hub_download
-from safetensors.torch import load_file
 
-from bioacoustic_ssl.models import ViTEncoder
-from bioacoustic_ssl.models.components import get_2d_sincos_pos_embed
-
-# name -> (HF repo, encoder img_size as (frames, n_mels), pos_embed grid to
-# rebuild as (n_mels // patch, frames // patch), or None to keep the
-# checkpoint's own tensor).
-#
-# AudioMAE ships a 1024-frame (513-token) pos_embed, but its own recipe probes 5 s
-# clips at 512 frames and regenerates the sincos grid for that length
-# (main_finetune_esc.py, "esc size: (8,32)"; Bird-MAE's vit.py does the same).
-# The grid is (8, 32) rather than (32, 8) because both models generate positions
-# with the mel axis first while patch tokens are flattened time-first — a fixed
-# quirk inherited from the original AudioMAE code that the weights were trained
-# with, so it must be reproduced rather than corrected.
-MODELS = {
-    "birdmae_base": ("DBD-research-group/Bird-MAE-Base", (512, 128), None),
-    "audiomae": ("gaunernst/vit_base_patch16_1024_128.audiomae_as2m", (512, 128), (8, 32)),
-}
-
-# fc_norm belongs to Bird-MAE's mean-pooling readout (proto probing uses `norm`
-# instead); head.* is timm's classifier stub on the AudioMAE export.
-DROP_PREFIXES = ("fc_norm.", "head.")
+from bioacoustic_ssl.models import PUBLISHED_VITS, load_published_vit
 
 
 def convert(model: str, out: Path) -> None:
-    repo_id, img_size, pos_grid = MODELS[model]
-    state = load_file(hf_hub_download(repo_id, "model.safetensors"))
+    """Fetch a published baseline and save it as one of our checkpoints.
 
-    dropped = sorted(k for k in state if k.startswith(DROP_PREFIXES))
-    encoder_state = {k: v for k, v in state.items() if not k.startswith(DROP_PREFIXES)}
-
-    if pos_grid is not None:
-        embed_dim = encoder_state["pos_embed"].shape[-1]
-        encoder_state["pos_embed"] = get_2d_sincos_pos_embed(
-            embed_dim, *pos_grid, cls_token=True
-        ).unsqueeze(0)
-
-    # Gate the conversion: strict=True fails loudly if the published weights ever
-    # stop matching the geometry the paired model config assumes.
-    encoder = ViTEncoder(
-        img_size=img_size,
-        patch_size=16,
-        in_chans=1,
-        embed_dim=768,
-        depth=12,
-        num_heads=12,
-        qkv_norm=False,
-        pos_embed_type="sinusoidal_2d",
-    )
-    encoder.load_state_dict(encoder_state, strict=True)
+    Args:
+        model: A key of `PUBLISHED_VITS`.
+        out: Where to write the `.ckpt`. Parent directories are created.
+    """
+    published = PUBLISHED_VITS[model]
+    backbone = load_published_vit(model)
+    state = backbone.state_dict()
 
     out.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"model": {f"encoder.{k}": v for k, v in encoder_state.items()}}, out)
+    torch.save({"model": {f"encoder.{k}": v for k, v in state.items()}}, out)
 
-    print(f"{repo_id} -> {out}")
-    print(f"  img_size={img_size}  tensors={len(encoder_state)}  dropped={dropped}")
-    if pos_grid is not None:
-        print(f"  pos_embed rebuilt on the {pos_grid} sincos grid "
-              f"-> {tuple(encoder_state['pos_embed'].shape)}")
+    print(f"{published.repo_id}@{published.revision[:8]} -> {out}")
+    print(f"  tensors={len(state)}  img_size={tuple(backbone.patch_embed.img_size)}")
+    if published.regrid_pos_embed:
+        print(f"  pos_embed re-gridded -> {tuple(state['pos_embed'].shape)}")
 
 
 def main() -> None:
+    """Parse arguments and run the conversion."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", choices=sorted(MODELS), default="birdmae_base")
+    parser.add_argument("model", choices=sorted(PUBLISHED_VITS), default="birdmae_base")
     parser.add_argument(
         "--out",
         type=Path,
