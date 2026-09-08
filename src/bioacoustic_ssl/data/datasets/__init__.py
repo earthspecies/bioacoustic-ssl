@@ -5,7 +5,6 @@ from .beans import BeansRaw
 from .inaturalist import INaturalistRaw
 from .nasa_earthaccess import NASAEarthAccess
 from .noaa import NOAA
-from .noaa_bucket import NOAABucket, NOAABucketDetections
 from .pifsc import PIFSC
 from .sanctsound import SanctSound
 from .xeno_canto import XenoCantoLazy, XenoCantoRaw
@@ -17,9 +16,7 @@ __all__ = [
     "INaturalistRaw",
     "NASAEarthAccess",
     "NOAA",
-    "NOAABucket",
     "A2ODetections",
-    "NOAABucketDetections",
     "PIFSC",
     "SanctSound",
     "XenoCantoRaw",

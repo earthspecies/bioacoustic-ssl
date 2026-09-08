@@ -1,11 +1,3 @@
-# Our own ViT-B/16 encoder geometry, shared by every arm that probes one of our
-# MAE checkpoints (linear/vit, proto/vit, layerwise/vit) so it is stated
-# once rather than three times.
-#
-# (n_mels, frames) input, token grid (8, 32), 257 tokens at 5 s.
-# `qkv_norm: true` — our pretraining used QK-norm, unlike the published
-# baselines. Pair with `data/transforms=default` (or `multiclass`).
-
 _target_: bioacoustic_ssl.models.ViTBackbone
 
 img_size: [128, 512]

@@ -18,13 +18,6 @@
 - _target_: bioacoustic_ssl.data.transforms.ToTensor
   keys: [audio]
   _stage_: [train, test]
-# Calibration check on 512 clean XC-train clips (augmentations off): our raw
-# log-mel is -7.2975 / 4.3587 against Bird-MAE's fitted -7.20 / 4.43, so no peak
-# normalisation is the correctly calibrated choice here. Peak normalising would
-# land at ~-4.8, i.e. 2.4 nats too loud. Left commented for a sensitivity check.
-#- _target_: bioacoustic_ssl.data.transforms.PeakNormalize
-#  target_key: audio
-#  _stage_: [train, test]
 - _target_: bioacoustic_ssl.data.transforms.MultiHotEncoder
   num_classes: ${data.num_classes}
   _stage_: [train, test]

@@ -11,9 +11,6 @@ Nothing about the two published models is restated as a number. The one
 transformation either needs, AudioMAE's re-gridded ``pos_embed``, is derived
 from the encoder that was actually built (see :func:`_regridded_pos_embed`), so
 changing ``img_size`` in a config cannot leave a stale grid behind.
-
-``scripts/convert_external_ckpt.py`` still exists and still writes a
-materialised ``.ckpt``; it is now a thin CLI over :func:`load_published_vit`.
 """
 
 from dataclasses import dataclass
